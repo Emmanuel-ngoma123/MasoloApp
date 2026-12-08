@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --masolo-primary: #087F69;
+    --masolo-secondary: #DDF7E5;
+    --masolo-ink: #172B3A;
+    --masolo-surface: #F3F5F6;
+    --masolo-muted: #667085;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* MasoloApp geometric chat canvas wallpapers */
+.chat-wallpaper-classic {
+  background-color: #EFEAE2;
+  background-image: radial-gradient(rgba(23, 43, 58, 0.045) 1px, transparent 1px),
+    radial-gradient(rgba(8, 127, 105, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+.dark .chat-wallpaper-classic {
+  background-color: #0B141A;
+  background-image: radial-gradient(rgba(233, 237, 239, 0.04) 1px, transparent 1px),
+    radial-gradient(rgba(0, 168, 132, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+.chat-wallpaper-sage {
+  background-color: #E4F2EC;
+  background-image: linear-gradient(30deg, rgba(8, 127, 105, 0.035) 12%, transparent 12.5%, transparent 87%, rgba(8, 127, 105, 0.035) 87.5%, rgba(8, 127, 105, 0.035)),
+    linear-gradient(150deg, rgba(8, 127, 105, 0.035) 12%, transparent 12.5%, transparent 87%, rgba(8, 127, 105, 0.035) 87.5%, rgba(8, 127, 105, 0.035));
+  background-size: 40px 70px;
+}
+
+.dark .chat-wallpaper-sage {
+  background-color: #0D1917;
+  background-image: linear-gradient(30deg, rgba(0, 168, 132, 0.04) 12%, transparent 12.5%, transparent 87%, rgba(0, 168, 132, 0.04) 87.5%, rgba(0, 168, 132, 0.04)),
+    linear-gradient(150deg, rgba(0, 168, 132, 0.04) 12%, transparent 12.5%, transparent 87%, rgba(0, 168, 132, 0.04) 87.5%, rgba(0, 168, 132, 0.04));
+  background-size: 40px 70px;
+}
+
+.chat-wallpaper-slate {
+  background-color: #E8EEF3;
+  background-image: radial-gradient(rgba(23, 43, 58, 0.05) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.dark .chat-wallpaper-slate {
+  background-color: #0F1722;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.chat-wallpaper-minimal {
+  background-color: #F3F5F6;
+}
+
+.dark .chat-wallpaper-minimal {
+  background-color: #0B141A;
+}
+
+/* Custom sleek scrollbars */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(102, 112, 133, 0.35);
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(102, 112, 133, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'tangoemmanuel09@gmail.com'
+      );
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.initials is string
+        && data.initials.size() >= 1
+        && data.initials.size() <= 4
+        && data.accentColor is string
+        && data.accentColor.size() >= 4
+        && data.accentColor.size() <= 16
+        && data.accentColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 24 && data.username.matches('^[a-z0-9_]{3,24}$')))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 180))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 512))
+        && data.privacyProfile in ['everyone', 'contacts', 'nobody']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccount(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.masoloUserId is string
+        && data.masoloUserId.size() >= 4
+        && data.masoloUserId.size() <= 64
+        && data.masoloUserId.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && data.emailVerified is bool
+        && (!('phoneE164' in data) || (data.phoneE164 is string && data.phoneE164.size() <= 24))
+        && data.countryCode is string
+        && data.countryCode.size() >= 2
+        && data.countryCode.size() <= 4
+        && data.maxLinkedDevices is int
+        && data.maxLinkedDevices >= 1
+        && data.maxLinkedDevices <= 10
+        && data.twoFactorEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceSession(data, userId, deviceId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.deviceId is string
+        && data.deviceId == deviceId
+        && data.deviceName is string
+        && data.deviceName.size() >= 1
+        && data.deviceName.size() <= 80
+        && (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 64))
+        && data.deviceType in ['web', 'mobile', 'desktop']
+        && (!('osName' in data) || (data.osName is string && data.osName.size() <= 40))
+        && (!('browserName' in data) || (data.browserName is string && data.browserName.size() <= 40))
+        && data.isPrimary is bool
+        && data.status in ['active', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityEvent(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.eventType in ['login', 'qr_link', 'device_revoked', 'password_changed', 'email_verified', 'phone_linked', 'reauth']
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminAccount(data, adminId) {
+      return data.uid is string
+        && data.uid == adminId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    // 3. Public Profile (PII-isolated)
+    match /users/{userId}/public/profile {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        isOwner(userId) || isAdmin() || resource.data.privacyProfile != 'nobody'
+      );
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().keys().hasAll(['uid', 'displayName', 'initials', 'accentColor', 'privacyProfile', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'displayName', 'username', 'initials', 'accentColor', 'bio', 'avatarUrl', 'privacyProfile', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'initials', 'accentColor', 'bio', 'avatarUrl', 'privacyProfile', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 4. Private Account PII & Security Preferences (Owner or Admin only)
+    match /users/{userId}/private/account {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidPrivateAccount(incoming(), userId)
+        && incoming().keys().hasAll(['uid', 'masoloUserId', 'emailVerified', 'countryCode', 'maxLinkedDevices', 'twoFactorEnabled', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'masoloUserId', 'email', 'emailVerified', 'phoneE164', 'countryCode', 'maxLinkedDevices', 'twoFactorEnabled', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidPrivateAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().masoloUserId == existing().masoloUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'phoneE164', 'countryCode', 'maxLinkedDevices', 'twoFactorEnabled', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 5. Connected Devices Sync
+    match /users/{userId}/devices/{deviceId} {
+      allow get: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && (
+        (isVerifiedUser() && resource.data.uid == request.auth.uid && userId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow create: if isValidId(userId)
+        && isValidId(deviceId)
+        && (isOwner(userId) || isAdmin())
+        && isValidDeviceSession(incoming(), userId, deviceId)
+        && incoming().keys().hasAll(['uid', 'deviceId', 'deviceName', 'deviceType', 'isPrimary', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'deviceId', 'deviceName', 'deviceLabel', 'deviceType', 'osName', 'browserName', 'isPrimary', 'status', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(deviceId)
+        && isValidDeviceSession(incoming(), userId, deviceId)
+        && incoming().uid == existing().uid
+        && incoming().deviceId == existing().deviceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && existing().status != 'revoked'
+            && (
+              (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'deviceLabel', 'updatedAt'])) ||
+              (incoming().status == 'revoked' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 6. Immutable Security Events
+    match /users/{userId}/securityEvents/{eventId} {
+      allow get: if isValidId(userId) && isValidId(eventId) && (isOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && (
+        (isVerifiedUser() && resource.data.uid == request.auth.uid && userId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow create: if isValidId(userId)
+        && isValidId(eventId)
+        && (isOwner(userId) || isAdmin())
+        && isValidSecurityEvent(incoming(), userId)
+        && incoming().keys().hasAll(['uid', 'eventType', 'summary', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'eventType', 'summary', 'createdAt'])
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(userId) && isValidId(eventId) && isAdmin();
+    }
+
+    // 7. Admin Role Lookup Table
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if false;
+      allow create, update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminAccount(incoming(), adminId)
+        && incoming().keys().hasAll(['uid', 'email', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'createdAt'])
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+  }
+}
