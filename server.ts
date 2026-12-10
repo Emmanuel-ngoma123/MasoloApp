@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -596,6 +596,10 @@ async function startServer() {
     }
   });
 
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Point d’accès API introuvable.' });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -616,6 +620,20 @@ async function startServer() {
       }
     });
   }
+
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    const message = err instanceof Error ? err.message : 'Erreur interne du serveur.';
+    console.error('Unhandled Express error:', req.method, req.originalUrl, message);
+    const isApi = req.originalUrl.startsWith('/api');
+    res.status(500).json({
+      error: isApi
+        ? 'Erreur interne du serveur lors du traitement de la demande. Veuillez réessayer.'
+        : 'Erreur interne du serveur.',
+    });
+  });
 
   const port = Number(process.env.PORT) || 3000;
   const server = http.createServer(app);

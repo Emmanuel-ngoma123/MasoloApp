@@ -56,8 +56,14 @@ async function rawFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   });
 
   const text = await res.text();
+  const contentType = res.headers.get('content-type') || '';
+  const looksLikeHtml =
+    contentType.includes('text/html') ||
+    /^\s*<!doctype\s+html/i.test(text) ||
+    /^\s*<html[\s>]/i.test(text);
+
   let data: Record<string, unknown> = {};
-  if (text) {
+  if (text && !looksLikeHtml) {
     try {
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
@@ -65,9 +71,23 @@ async function rawFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
     }
   }
 
-  if (!res.ok) {
+  if (res.ok && url.startsWith('/api/') && looksLikeHtml) {
     throw new ApiError(
-      typeof data.error === 'string' ? data.error : 'Une erreur est survenue.',
+      'Le serveur API MasoloApp n’est pas actif sur cet hébergement (réponse HTML reçue au lieu de JSON). Déployez le serveur Node.js avec npm start.',
+      502
+    );
+  }
+
+  if (!res.ok) {
+    const fallbackError =
+      res.status === 404 || res.status === 405
+        ? `Service API introuvable sur cet hébergement (HTTP ${res.status}). Vérifiez que le serveur Node.js (server.ts) est bien démarré.`
+        : res.status >= 500
+          ? `Erreur serveur temporaire (HTTP ${res.status}). Veuillez réessayer dans quelques instants.`
+          : `Erreur de communication avec le serveur (HTTP ${res.status}).`;
+
+    throw new ApiError(
+      typeof data.error === 'string' ? data.error : fallbackError,
       res.status,
       typeof data.retryAfterSec === 'number' ? data.retryAfterSec : undefined,
       typeof data.code === 'string' ? data.code : undefined

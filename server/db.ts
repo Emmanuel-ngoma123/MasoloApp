@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -10,6 +11,53 @@ import {
 import { generateQrToken } from './auth.ts';
 
 let dbInstance: DatabaseSync | null = null;
+
+function isDirWritable(dir: string): boolean {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, `.write_probe_${process.pid}_${Date.now()}`);
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveWritableDataDir(): string {
+  const envDir = process.env.MASOLO_DATA_DIR?.trim();
+  const projectDataDir = path.resolve(process.cwd(), 'data');
+  const tmpDataDir = path.join(os.tmpdir(), 'masoloapp-data');
+  const candidates = [envDir, projectDataDir, tmpDataDir].filter(
+    (d): d is string => Boolean(d)
+  );
+
+  for (const dir of candidates) {
+    if (!isDirWritable(dir)) continue;
+    const candidateDb = path.join(dir, 'relais.db');
+    if (fs.existsSync(candidateDb)) {
+      try {
+        fs.accessSync(candidateDb, fs.constants.R_OK | fs.constants.W_OK);
+      } catch {
+        continue;
+      }
+    } else if (dir === tmpDataDir) {
+      const seedDb = path.join(projectDataDir, 'relais.db');
+      if (fs.existsSync(seedDb)) {
+        try {
+          fs.copyFileSync(seedDb, candidateDb);
+          fs.chmodSync(candidateDb, 0o644);
+        } catch {
+          // ignore copy failure and start fresh in tmpDataDir
+        }
+      }
+    }
+    return dir;
+  }
+
+  fs.mkdirSync(tmpDataDir, { recursive: true });
+  return tmpDataDir;
+}
 
 function addColumnIfMissing(
   db: DatabaseSync,
@@ -109,11 +157,7 @@ function openHealthyDatabase(dataDir: string, dbPath: string): DatabaseSync {
 export function getDb(): DatabaseSync {
   if (dbInstance) return dbInstance;
 
-  const dataDir = path.resolve(process.cwd(), 'data');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-
+  const dataDir = resolveWritableDataDir();
   const dbPath = path.join(dataDir, 'relais.db');
   const db = openHealthyDatabase(dataDir, dbPath);
 

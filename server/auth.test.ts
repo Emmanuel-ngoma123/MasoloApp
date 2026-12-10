@@ -115,6 +115,20 @@ describe('server auth & OTP security', () => {
     assert.ok(emailOnlyMail.text.includes('alice@exemple.fr'));
     assert.ok(!emailOnlyMail.html.includes('associée au numéro'));
   });
+
+  it('resolves a writable SQLite data directory with automatic fallback', async () => {
+    const { resolveWritableDataDir } = await import('./db.ts');
+    const prev = process.env.MASOLO_DATA_DIR;
+    try {
+      process.env.MASOLO_DATA_DIR = '/dev/null/masolo_ro_test';
+      const resolved = resolveWritableDataDir();
+      assert.ok(resolved.length > 0);
+      assert.notEqual(resolved, '/dev/null/masolo_ro_test');
+    } finally {
+      if (prev === undefined) delete process.env.MASOLO_DATA_DIR;
+      else process.env.MASOLO_DATA_DIR = prev;
+    }
+  });
 });
 
 

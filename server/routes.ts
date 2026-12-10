@@ -822,6 +822,19 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
   const verifyIpLimiter = new SlidingWindowLimiter();
   const phoneLookupLimiter = new SlidingWindowLimiter();
 
+  const wrapAsync =
+    (fn: (req: AuthedRequest, res: Response, next: NextFunction) => Promise<void>) =>
+    (req: AuthedRequest, res: Response, next: NextFunction) => {
+      Promise.resolve(fn(req, res, next)).catch((err) => {
+        console.error('Async API error:', req.method, req.originalUrl, err instanceof Error ? err.message : err);
+        if (!res.headersSent) {
+          res.status(500).json({
+            error: 'Une erreur serveur est survenue lors du traitement de votre demande. Veuillez réessayer.',
+          });
+        }
+      });
+    };
+
   const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
     const { token, viaCookie } = extractAuthToken(req);
     if (!token) {
@@ -905,7 +918,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
   /* AUTHENTICATION: PHONE + EMAIL OTP, PASSWORD, 2FA, RECOVERY               */
   /* ======================================================================== */
 
-  router.post('/auth/otp/request', async (req: Request, res: Response) => {
+  router.post('/auth/otp/request', wrapAsync(async (req: Request, res: Response) => {
     const body = req.body as {
       countryCode?: unknown;
       phone?: unknown;
@@ -1165,7 +1178,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
             : 'Impossible d’envoyer le SMS de vérification pour le moment.',
       });
     }
-  });
+  }));
 
   router.post('/auth/otp/verify', (req: Request, res: Response) => {
     const body = req.body as {
@@ -1380,7 +1393,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
     });
   });
 
-  router.post('/auth/register-email', async (req: Request, res: Response) => {
+  router.post('/auth/register-email', wrapAsync(async (req: Request, res: Response) => {
     const body = req.body as {
       email?: unknown;
       password?: unknown;
@@ -1562,9 +1575,9 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
         },
       });
     }
-  });
+  }));
 
-  router.post('/auth/login-password', async (req: Request, res: Response) => {
+  router.post('/auth/login-password', wrapAsync(async (req: Request, res: Response) => {
     const body = req.body as {
       identifier?: unknown;
       password?: unknown;
@@ -1722,7 +1735,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
       user: toUserProfile(user),
       requiresOnboarding: user.onboarding_completed !== 1,
     });
-  });
+  }));
 
   router.post('/auth/2fa/verify', (req: Request, res: Response) => {
     const body = req.body as {
@@ -1901,7 +1914,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
     res.json({ ok: true });
   });
 
-  router.post('/auth/reauth', requireAuth, async (req: AuthedRequest, res: Response) => {
+  router.post('/auth/reauth', requireAuth, wrapAsync(async (req: AuthedRequest, res: Response) => {
     const body = req.body as {
       password?: unknown;
       pin?: unknown;
@@ -1987,7 +2000,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
     });
 
     res.json({ ok: true, lastReauthAt: now });
-  });
+  }));
 
   router.patch('/auth/security', requireAuth, (req: AuthedRequest, res: Response) => {
     const body = req.body as {
@@ -2092,7 +2105,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
   });
 
   // Identifier Unification: Link and verify a phone number or email onto the SAME account ID
-  router.post('/auth/identifiers/link-request', requireAuth, async (req: AuthedRequest, res: Response) => {
+  router.post('/auth/identifiers/link-request', requireAuth, wrapAsync(async (req: AuthedRequest, res: Response) => {
     const body = req.body as {
       type?: unknown;
       countryCode?: unknown;
@@ -2230,7 +2243,7 @@ export function createApiRouter(db: DatabaseSync, hub: RealtimeHub): Router {
       deliveredVia: delivery.deliveredVia,
       sandboxCode: delivery.sandboxCode,
     });
-  });
+  }));
 
   router.post('/auth/identifiers/link-verify', requireAuth, (req: AuthedRequest, res: Response) => {
     const body = req.body as { challengeId?: unknown; code?: unknown } | undefined;
